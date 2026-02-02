@@ -1,0 +1,261 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id             String          @id @default(cuid())
+  email          String          @unique
+  name           String?
+  password       String // Hashed password
+  balance        Float           @default(0) // Account balance in USD
+  isAdmin        Boolean         @default(false) // Admin users bypass subscription
+  trades         Trade[]
+  brokerAccounts BrokerAccount[]
+  journalEntries JournalEntry[]
+  profitGoals    ProfitGoal[]
+  subscription   Subscription?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+}
+
+model Trade {
+  id              String         @id @default(cuid())
+  userId          String
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  symbol          String
+  instrument      String // Stock, Forex, Crypto, Options, Futures
+  direction       String // Long, Short
+  entryDate       DateTime
+  exitDate        DateTime?
+  entryPrice      Float
+  exitPrice       Float?
+  quantity        Float
+  positionSize    Float // Position size in base currency
+  stopLoss        Float?
+  takeProfit      Float?
+  commission      Float          @default(0)
+  fees            Float          @default(0)
+  pnl             Float? // Profit/Loss
+  pnlPercent      Float? // Profit/Loss percentage
+  riskReward      Float? // Risk/Reward ratio
+  riskAmount      Float? // Risk amount in base currency
+  strategy        String? // Trading strategy name
+  setup           String? // Trading setup type
+  timeframe       String? // 1m, 5m, 15m, 1h, 4h, 1d, etc.
+  notes           String?        @default("")
+  screenshot      String? // URL or path to chart screenshot
+  brokerAccountId String? // Link to broker account
+  brokerTradeId   String? // Original trade ID from broker
+  tags            TradeTag[]
+  brokerAccount   BrokerAccount? @relation(fields: [brokerAccountId], references: [id])
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+
+  @@index([userId])
+  @@index([entryDate])
+  @@index([symbol])
+  @@index([strategy])
+  @@index([direction])
+  @@index([brokerAccountId])
+  @@index([brokerTradeId])
+}
+
+model Tag {
+  id        String     @id @default(cuid())
+  name      String     @unique
+  color     String? // Hex color for UI
+  trades    TradeTag[]
+  createdAt DateTime   @default(now())
+}
+
+model TradeTag {
+  id      String @id @default(cuid())
+  tradeId String
+  tagId   String
+  trade   Trade  @relation(fields: [tradeId], references: [id], onDelete: Cascade)
+  tag     Tag    @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@unique([tradeId, tagId])
+  @@index([tradeId])
+  @@index([tagId])
+}
+
+model Strategy {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
+model JournalEntry {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  date      DateTime
+  title     String
+  content   String // Markdown content
+  mood      String? // Good, Bad, Neutral
+  lessons   String? // Key lessons learned
+  goals     String? // Trading goals
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([userId])
+  @@index([date])
+}
+
+model BrokerAccount {
+  id             String       @id @default(cuid())
+  userId         String
+  user           User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name           String // User-friendly name for the account
+  broker         String // tradovate, dxtrade, metatrader5, ninjatrader, ctrader
+  accountId      String // Broker account ID
+  accountNumber  String? // Account number/identifier
+  credentials    String // Encrypted JSON with API keys, tokens, etc.
+  initialBalance Float        @default(0) // Initial/starting balance in USD
+  balance        Float        @default(0) // Current balance (initialBalance + total P&L from closed trades)
+  isActive       Boolean      @default(true)
+  lastSyncAt     DateTime?
+  syncEnabled    Boolean      @default(true)
+  trades         Trade[]
+  syncHistory    BrokerSync[]
+  profitGoals    ProfitGoal[]
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@unique([userId, broker, accountId])
+  @@index([userId])
+  @@index([broker])
+  @@index([isActive])
+}
+
+model BrokerSync {
+  id              String        @id @default(cuid())
+  brokerAccountId String
+  brokerAccount   BrokerAccount @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  status          String // success, error, partial
+  tradesImported  Int           @default(0)
+  tradesUpdated   Int           @default(0)
+  errorMessage    String?
+  startedAt       DateTime      @default(now())
+  completedAt     DateTime?
+  metadata        String? // JSON with additional sync details
+
+  @@index([brokerAccountId])
+  @@index([startedAt])
+}
+
+model ProfitGoal {
+  id             String        @id @default(cuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  brokerAccountId String? // Link to broker account (null for all accounts or manual trades)
+  brokerAccount  BrokerAccount? @relation(fields: [brokerAccountId], references: [id], onDelete: Cascade)
+  startDate      DateTime // Start of the 2-week period
+  endDate        DateTime // End of the 2-week period
+  targetAmount   Float // Target profit amount for this period
+  achievedAmount Float         @default(0) // Actual profit achieved
+  isAchieved     Boolean       @default(false) // Whether the goal was met
+  notes          String? // Optional notes about this goal
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+
+  @@unique([userId, brokerAccountId, startDate, endDate]) // One goal per 2-week period per user per account
+  @@index([userId])
+  @@index([brokerAccountId])
+  @@index([startDate])
+  @@index([endDate])
+}
+
+enum SubscriptionStatus {
+  TRIAL
+  ACTIVE
+  CANCELLED
+  EXPIRED
+  PAST_DUE
+}
+
+enum PaymentMethod {
+  STRIPE
+  PAYPAL
+}
+
+model Subscription {
+  id                String           @id @default(cuid())
+  userId            String           @unique
+  user              User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  status            SubscriptionStatus @default(TRIAL)
+  plan              String           @default("monthly") // monthly, annual, etc.
+  price             Float            @default(10.0) // Monthly price in USD
+  currency          String           @default("USD")
+  trialStartDate    DateTime         @default(now())
+  trialEndDate      DateTime? // null if trial expired or cancelled
+  currentPeriodStart DateTime?
+  currentPeriodEnd   DateTime?
+  cancelAtPeriodEnd  Boolean         @default(false)
+  cancelledAt       DateTime?
+  stripeCustomerId  String? // Stripe customer ID
+  stripeSubscriptionId String? // Stripe subscription ID
+  paypalSubscriptionId String? // PayPal subscription ID
+  paymentMethod     PaymentMethod?
+  payments          Payment[]
+  createdAt         DateTime         @default(now())
+  updatedAt         DateTime         @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([stripeCustomerId])
+  @@index([stripeSubscriptionId])
+  @@index([paypalSubscriptionId])
+}
+
+model Payment {
+  id                String       @id @default(cuid())
+  subscriptionId    String
+  subscription      Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  amount            Float        // Payment amount in USD
+  currency          String       @default("USD")
+  status            String       // pending, completed, failed, refunded
+  paymentMethod     PaymentMethod
+  stripePaymentIntentId String? // Stripe payment intent ID
+  paypalTransactionId   String? // PayPal transaction ID
+  description       String?
+  metadata          String? // JSON with additional payment details
+  paidAt            DateTime?
+  createdAt         DateTime     @default(now())
+  updatedAt         DateTime     @updatedAt
+
+  @@index([subscriptionId])
+  @@index([status])
+  @@index([stripePaymentIntentId])
+  @@index([paypalTransactionId])
+}
+
+model PaymentConfig {
+  id                    String   @id @default(cuid())
+  // Stripe Configuration
+  stripePublishableKey  String?  // Stripe publishable key (safe to expose)
+  stripeSecretKey       String?  // Stripe secret key (encrypted in production)
+  stripeWebhookSecret   String?  // Stripe webhook secret
+  // PayPal Configuration
+  paypalClientId        String?  // PayPal client ID
+  paypalClientSecret    String?  // PayPal client secret (encrypted in production)
+  paypalMode            String?  @default("sandbox") // sandbox or live
+  paypalWebhookId       String?  // PayPal webhook ID
+  // General Settings
+  enabledProviders      String[] // Array of enabled providers: ["stripe", "paypal"]
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@unique([id]) // Only one payment config record
+}

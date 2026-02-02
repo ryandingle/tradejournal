@@ -1,0 +1,17 @@
+# Copy this file to docker-compose.override.yml and customize for local development
+# This file is gitignored and allows you to override default settings
+
+version: '3.8'
+
+services:
+  postgres:
+    environment:
+      POSTGRES_USER: your_username
+      POSTGRES_PASSWORD: your_password
+    ports:
+      - "5433:5432"  # Use different port if 5432 is already in use
+
+  app:
+    environment:
+      DATABASE_URL: postgresql://your_username:your_password@postgres:5432/tradejournal?schema=public
+

@@ -1,0 +1,25 @@
+FROM node:18-alpine
+
+WORKDIR /app
+
+# Install dependencies
+RUN apk add --no-cache libc6-compat openssl openssl-dev
+
+# Copy package files
+COPY package.json package-lock.json* ./
+# Install dependencies (use npm install if package-lock.json is missing)
+RUN if [ -f package-lock.json ]; then npm ci; else npm install; fi
+
+# Copy application files
+COPY . .
+
+# Generate Prisma Client
+RUN npx prisma generate
+
+EXPOSE 3000
+
+ENV PORT 3000
+ENV NODE_ENV development
+
+CMD ["npm", "run", "dev"]
+
